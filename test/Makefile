@@ -6,7 +6,7 @@ PROJECT_SOURCES = tt_um_vishnuu_rvgpu.v cpu_rv32e_small.v gpu_stream4.v uart.v f
 ifneq ($(GATES),yes)
 VERILOG_SOURCES += $(addprefix $(SRC_DIR)/,$(PROJECT_SOURCES))
 else
-VERILOG_SOURCES += $(PWD)/gate_level_netlist.v
+VERILOG_SOURCES += $(PWD)/gate_level_netlist.v $(PWD)/gl_stubs.v
 endif
 VERILOG_SOURCES += $(PWD)/tb.v
 
