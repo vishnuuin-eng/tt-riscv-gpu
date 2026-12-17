@@ -1,42 +1,54 @@
-![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
+# RISC-V CPU + GPU — Tiny Tapeout IHP
 
-# Tiny Tapeout Verilog Project Template
+One RV32E RISC-V processor plus a 4-lane 16-bit vector GPU compute core,
+targeted at Tiny Tapeout IHP shuttle TTIHP27a (ihp-sg13cmos5l PDK),
+8x2 tiles, 20 MHz.
 
-- [Read the documentation for project](docs/info.md)
+## Architecture
 
-## What is Tiny Tapeout?
+- **CPU** (`src/cpu_rv32e_small.v`): custom multicycle RV32E core,
+  16 registers, iterative 1-bit-per-cycle shifts instead of a barrel
+  shifter. Supports LUI/AUIPC/JAL/JALR, branches, loads/stores,
+  OP/OP-IMM; ECALL/EBREAK halt. No M/C extensions, interrupts,
+  privilege modes, caches or floating point.
+- **GPU** (`src/gpu_stream4.v`): 4 lanes x 16-bit streaming vector core.
+  Ops: ADD, SUB, AND, OR, XOR, SHL1, SHR1. 4 elements per cycle.
+- **Memory**: no RAM arrays. A 20-word ROM firmware
+  (`src/firmware_rom.v`, source in `sw/rom_main.S`) launches the GPU
+  kernel and polls for completion. A/B/C vectors live in 32x16-bit
+  shift-register buffers loaded/read by the host over UART.
+- **Host interface** (`src/soc_rom.v`, `src/uart.v`): UART 115200 8N1
+  on `ui[0]` (RX) / `uo[0]` (TX). `uo[4]` GPU busy, `uo[5]` halted,
+  `uo[6]` fault, `uio[7:0]` debug low byte (0x0D after a good run).
 
-Tiny Tapeout is an educational project that aims to make it easier and cheaper than ever to get your digital and analog designs manufactured on a real chip.
+Generic-cell synthesis (Yosys, pre-PDK-mapping): whole top ~11,259 cells.
 
-To learn more and get started, visit https://tinytapeout.com.
+## Host protocol
 
-## Set up your Verilog project
+| Command | Payload | Meaning |
+|---|---|---|
+| `A` | 64 bytes | Load A[0..31], little-endian 16-bit |
+| `B` | 64 bytes | Load B[0..31] |
+| `O` | 1 byte | Op: 0 ADD, 1 SUB, 2 AND, 3 OR, 4 XOR, 5 SHL1, 6 SHR1 |
+| `R` | — | Run (release CPU from reset) |
+| `S` | — | Read status byte: bit2 halted, bit1 fault, bit0 GPU busy |
+| `C` | — | Read back C[0..31] as 64 bytes little-endian |
 
-1. Add your Verilog files to the `src` folder.
-2. Edit the [info.yaml](info.yaml) and update information about your project, paying special attention to the `source_files` and `top_module` properties. If you are upgrading an existing Tiny Tapeout project, check out our [online info.yaml migration tool](https://tinytapeout.github.io/tt-yaml-upgrade-tool/).
-3. Edit [docs/info.md](docs/info.md) and add a description of your project.
-4. Adapt the testbench to your design. See [test/README.md](test/README.md) for more information.
+A/B buffers are consumed by a run; reload before running again.
+See `sw/host_demo.py` for a working host script (pyserial).
 
-The GitHub action will automatically build the ASIC files using [LibreLane](https://www.zerotoasiccourse.com/terminology/librelane/).
+## Verification
 
-## Enable GitHub actions to build the results page
+- RTL simulation: UART load -> ROM CPU -> GPU vector-add -> UART
+  readback, all 32 results checked.
+- `test/` contains a cocotb test doing the same through the
+  Tiny Tapeout pins; it runs in the `test` GitHub Action.
+- `gds` Action hardens with LibreLane on ihp-sg13cmos5l
+  (synthesis, placement, CTS, routing, STA, DRC/LVS, precheck).
 
-- [Enabling GitHub Pages](https://tinytapeout.com/faq/#my-github-action-is-failing-on-the-pages-part)
+## Design history
 
-## Resources
-
-- [FAQ](https://tinytapeout.com/faq/)
-- [Digital design lessons](https://tinytapeout.com/digital_design/)
-- [Learn how semiconductors work](https://tinytapeout.com/siliwiz/)
-- [Join the community](https://tinytapeout.com/discord)
-- [Build your design locally](https://www.tinytapeout.com/guides/local-hardening/)
-
-## What next?
-
-- [Submit your design to the next shuttle](https://app.tinytapeout.com/).
-- Edit [this README](README.md) and explain your design, how it works, and how to test it.
-- Share your project on your social network of choice:
-  - LinkedIn [#tinytapeout](https://www.linkedin.com/search/results/content/?keywords=%23tinytapeout) [@TinyTapeout](https://www.linkedin.com/company/100708654/)
-  - Mastodon [#tinytapeout](https://chaos.social/tags/tinytapeout) [@matthewvenn](https://chaos.social/@matthewvenn)
-  - X (formerly Twitter) [#tinytapeout](https://twitter.com/hashtag/tinytapeout) [@tinytapeout](https://twitter.com/tinytapeout)
-  - Bluesky [@tinytapeout.com](https://bsky.app/profile/tinytapeout.com)
+v0.1 was an RV32I CPU + 8-lane 32-bit GPU with 12 KB behavioural
+memory (~36k cells for the GPU alone) — too large for Tiny Tapeout
+tiles. v0.2 shrank to RV32E + 4x16-bit GPU. v0.3 (this version)
+replaced RAM with ROM firmware + host-loaded shift-register buffers.
