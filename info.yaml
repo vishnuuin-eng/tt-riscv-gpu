@@ -9,7 +9,7 @@ project:
 
   # A single tile is about 202x155 uM. Start at 8x2 and shrink/adjust
   # after the first LibreLane hardening run reports real area.
-  tiles: "8x2"
+  tiles: "4x4"
 
   top_module:  "tt_um_vishnuu_rvgpu"
 
